@@ -34,6 +34,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -278,8 +279,17 @@ def get_ca_data(cluster_name: str) -> str:
 # Platform API helpers
 # ──────────────────────────────────────────────────────────────────────────────
 
+def _urlopen(req):
+    """urlopen that bypasses corporate proxies for local API hosts."""
+    host = urllib.parse.urlparse(_api_base).hostname or ""
+    if host in ("localhost", "127.0.0.1", "::1"):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return opener.open(req)
+    return urllib.request.urlopen(req)
+
+
 def api_get(path: str):
-    with urllib.request.urlopen(f"{_api_base}{path}") as resp:
+    with _urlopen(f"{_api_base}{path}") as resp:
         return json.loads(resp.read())
 
 
@@ -291,7 +301,7 @@ def api_post(path: str, data: dict) -> dict:
         headers={"Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req) as resp:
+        with _urlopen(req) as resp:
             return json.loads(resp.read())
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode()
@@ -302,7 +312,7 @@ def api_delete(path: str) -> None:
     """Send DELETE to the platform API; silently ignores 404."""
     req = urllib.request.Request(f"{_api_base}{path}", method="DELETE")
     try:
-        urllib.request.urlopen(req)
+        _urlopen(req)
     except urllib.error.HTTPError as exc:
         if exc.code != 404:
             warn(f"DELETE {path} → HTTP {exc.code}")
